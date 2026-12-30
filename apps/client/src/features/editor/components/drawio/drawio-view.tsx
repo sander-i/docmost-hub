@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { uploadFile } from "@/features/page/services/page-service.ts";
 import { useDisclosure } from "@mantine/hooks";
-import { getDrawioUrl } from "@/lib/config.ts";
+import { getDrawioUrl, getFileUrl } from "@/lib/config.ts";
 import {
   DrawIoEmbed,
   DrawIoEmbedRef,
@@ -42,6 +42,45 @@ export default function DrawioView(props: NodeViewProps) {
       return;
     }
     isDirtyRef.current = false;
+
+    // 载入已有图：与 drawio-menu 的创建流程保持一致，
+    // 否则导入的 drawio 节点打开后是空白画布。
+    const src = node.attrs.src as string | undefined;
+    if (src) {
+      try {
+        const request = await fetch(getFileUrl(src), {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const text = await request.text();
+
+        // Docmost 存的是「SVG 内嵌 base64 mxfile」，drawio 直接吃 XML，
+        // 所以优先把内嵌的 xml 解出来，避免依赖 SVG 解析路径。
+        const embedded = text.match(/content="([^"]+)"/);
+        if (embedded) {
+          const binary = atob(embedded[1]);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const xml = new TextDecoder("utf-8").decode(bytes);
+          setInitialXML(toXmlDataUri(xml));
+        } else if (/<mxfile|<mxGraphModel/.test(text)) {
+          setInitialXML(toXmlDataUri(text));
+        } else {
+          const blob = new Blob([text], { type: "image/svg+xml" });
+          const reader = new FileReader();
+          const base64data = await new Promise<string>((resolve) => {
+            reader.onloadend = () => resolve((reader.result as string) || "");
+            reader.readAsDataURL(blob);
+          });
+          setInitialXML(base64data);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
     open();
   };
 
@@ -213,4 +252,16 @@ export default function DrawioView(props: NodeViewProps) {
       </Card>
     </NodeViewWrapper>
   );
+}
+
+// drawio 的 load 动作对非 ASCII 的裸 XML 会按 latin1 处理，导致中文乱码；
+// 统一走 utf-8 的 data URI，交给 drawio 自己解码。
+function toXmlDataUri(xml: string): string {
+  const bytes = new TextEncoder().encode(xml);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return `data:application/xml;charset=utf-8;base64,${btoa(binary)}`;
 }

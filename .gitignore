@@ -41,3 +41,9 @@ lerna-debug.log*
 .nx
 .nx/installation
 .nx/cache
+
+# fork-specific
+_logs/
+.nx/
+*.tsbuildinfo
+node_modules/

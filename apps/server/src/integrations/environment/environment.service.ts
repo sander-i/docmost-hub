@@ -400,4 +400,8 @@ export class EnvironmentService {
   getAllowedPrivateNetworks(): string {
     return this.configService.get<string>('ALLOWED_PRIVATE_NETWORKS', 'none');
   }
+
+  getNotebookSyncToken(): string | undefined {
+    return this.configService.get<string>('NOTEBOOK_SYNC_TOKEN');
+  }
 }

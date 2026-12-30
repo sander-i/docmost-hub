@@ -184,7 +184,7 @@
       "^.+\\.(t|j)sx?$": "ts-jest"
     },
     "transformIgnorePatterns": [
-      "/node_modules/(?!(\\.pnpm/)?(nanoid|uuid|image-dimensions|marked|happy-dom)(@|/))"
+      "/node_modules/(?!(\\.pnpm/)?(nanoid|uuid|image-dimensions|marked|happy-dom|escape-string-regexp|@sindresorhus/slugify|@sindresorhus/transliterate|@sindresorhus\\+slugify|@sindresorhus\\+transliterate)(@|/))"
     ],
     "collectCoverageFrom": [
       "**/*.(t|j)s"

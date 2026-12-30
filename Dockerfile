@@ -1,4 +1,6 @@
-FROM node:26-slim AS base
+# Override to use a registry mirror if needed.
+ARG NODE_IMAGE=node:26-slim
+FROM ${NODE_IMAGE} AS base
 LABEL org.opencontainers.image.source="https://github.com/docmost/docmost"
 
 RUN npm install -g pnpm@11.28.2

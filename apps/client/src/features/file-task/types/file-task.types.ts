@@ -8,6 +8,13 @@ export interface IFileTask {
   fileSize: number;
   fileExt: string;
   errorMessage: string | null;
+  metadata?: {
+    bookTitle?: string;
+    createdCount?: number;
+    skippedCount?: number;
+    failedCount?: number;
+    [key: string]: unknown;
+  } | null;
   creatorId: string;
   spaceId: string;
   workspaceId: string;

@@ -35,6 +35,8 @@ import { ImportAttachmentService } from './import-attachment.service';
 import { ModuleRef } from '@nestjs/core';
 import { PageService } from '../../../core/page/services/page.service';
 import { ImportPageNode } from '../dto/file-task-dto';
+import { YuqueImportService } from './yuque-import.service';
+import type { LakebookBoardMode } from './yuque-import.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventName } from '../../../common/events/event.contants';
 import { AuditEvent, AuditResource } from '../../../common/events/audit-events';
@@ -54,6 +56,7 @@ export class FileImportTaskService {
     private readonly backlinkRepo: BacklinkRepo,
     @InjectKysely() private readonly db: KyselyDB,
     private readonly importAttachmentService: ImportAttachmentService,
+    private readonly yuqueImportService: YuqueImportService,
     private moduleRef: ModuleRef,
     private eventEmitter: EventEmitter2,
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
@@ -77,6 +80,11 @@ export class FileImportTaskService {
 
     if (fileTask.status === FileTaskStatus.Success) {
       this.logger.log('Imported task already processed.');
+      return;
+    }
+
+    if (fileTask.source === FileImportSource.Yuque) {
+      await this.processYuqueImport(fileTask as FileTask);
       return;
     }
 
@@ -154,6 +162,51 @@ export class FileImportTaskService {
 
       throw err;
     }
+  }
+
+  private async processYuqueImport(fileTask: FileTask): Promise<void> {
+    if (!fileTask.creatorId || !fileTask.spaceId) {
+      throw new Error('Yuque import task is missing creatorId or spaceId');
+    }
+
+    const fileStream = await this.storageService.readStream(fileTask.filePath);
+    const chunks: Buffer[] = [];
+    for await (const chunk of fileStream) {
+      chunks.push(Buffer.from(chunk));
+    }
+    const buffer = Buffer.concat(chunks);
+
+    const metadata = (fileTask.metadata ?? {}) as {
+      boards?: LakebookBoardMode;
+      parentPageId?: string;
+    };
+
+    const result = await this.yuqueImportService.importLakebookBuffer(
+      buffer,
+      fileTask.fileName,
+      fileTask.creatorId,
+      fileTask.spaceId,
+      fileTask.workspaceId,
+      metadata,
+    );
+
+    await this.db
+      .updateTable('fileTasks')
+      .set({
+        status: FileTaskStatus.Success,
+        metadata: {
+          ...metadata,
+          bookTitle: result.bookTitle,
+          createdCount: result.created.length,
+          skippedCount: result.skipped.length,
+          failedCount: result.failed.length,
+        },
+        updatedAt: new Date(),
+      })
+      .where('id', '=', fileTask.id)
+      .execute();
+
+    await this.storageService.delete(fileTask.filePath);
   }
 
   async processGenericImport(opts: {

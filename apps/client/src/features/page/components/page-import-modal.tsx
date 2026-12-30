@@ -18,6 +18,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import {
+  importLakebook,
   importPage,
   importZip,
 } from "@/features/page/services/page-service.ts";
@@ -86,6 +87,9 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
   const { t } = useTranslation();
   const [treeData, setTreeData] = useAtom(treeDataAtom);
   const [fileTaskId, setFileTaskId] = useState<string | null>(null);
+  const [lakebookFileTaskId, setLakebookFileTaskId] = useState<string | null>(
+    null,
+  );
   const emit = useQueryEmit();
 
   const markdownFileRef = useRef<() => void>(null);
@@ -95,6 +99,7 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
   const notionFileRef = useRef<() => void>(null);
   const confluenceFileRef = useRef<() => void>(null);
   const zipFileRef = useRef<() => void>(null);
+  const lakebookFileRef = useRef<() => void>(null);
 
   const canUseConfluence = useHasFeature(Feature.CONFLUENCE_IMPORT);
   const canUseDocx = useHasFeature(Feature.DOCX_IMPORT);
@@ -166,6 +171,49 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
     }
   };
 
+  const handleLakebookUpload = async (selectedFile: File | null) => {
+    if (!selectedFile) return;
+
+    const maxSize = getFileImportSizeLimit();
+    if (selectedFile.size > maxSize) {
+      notifications.show({
+        color: "red",
+        message: t("File exceeds the {{limit}} import limit", {
+          limit: formatBytes(maxSize),
+        }),
+      });
+      return;
+    }
+
+    onClose();
+
+    notifications.show({
+      id: "import-lakebook",
+      title: t("Importing pages"),
+      message: t("Page import is in progress. Please do not close this tab."),
+      loading: true,
+      withCloseButton: false,
+      autoClose: false,
+    });
+
+    try {
+      const fileTask = await importLakebook(selectedFile, spaceId);
+      setLakebookFileTaskId(fileTask.id);
+    } catch (err: any) {
+      notifications.update({
+        id: "import-lakebook",
+        color: "red",
+        title: t("Failed to import pages"),
+        message: t("Something went wrong while importing pages: {{reason}}.", {
+          reason: importErrorMessage(err),
+        }),
+        icon: <IconX size={18} />,
+        loading: false,
+        autoClose: false,
+      });
+    }
+  };
+
   useEffect(() => {
     if (!fileTaskId) return;
 
@@ -232,7 +280,7 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
           message: t(
             "Something went wrong while importing pages: {{reason}}.",
             {
-              reason: err.response?.data.message,
+              reason: importErrorMessage(err),
             },
           ),
           icon: <IconX size={18} />,
@@ -245,7 +293,100 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
         console.error("Failed to fetch import status", err);
       }
     }, 3000);
+
+    return () => clearInterval(intervalId);
   }, [fileTaskId]);
+
+  useEffect(() => {
+    if (!lakebookFileTaskId) return;
+
+    const intervalId = setInterval(async () => {
+      try {
+        const fileTask = await getFileTaskById(lakebookFileTaskId);
+
+        if (fileTask.status === "success") {
+          const created = fileTask.metadata?.createdCount ?? 0;
+          const failed = fileTask.metadata?.failedCount ?? 0;
+
+          notifications.update({
+            id: "import-lakebook",
+            color: created > 0 ? "teal" : "red",
+            title:
+              created > 0
+                ? `${t("Successfully imported")} ${created} ${
+                    created === 1 ? t("page") : t("pages")
+                  }`
+                : t("Failed to import pages"),
+            message:
+              failed > 0
+                ? t("{{count}} pages failed to import.", { count: failed })
+                : t("Your import is complete."),
+            icon: created > 0 ? <IconCheck size={18} /> : <IconX size={18} />,
+            loading: false,
+            autoClose: 5000,
+          });
+
+          clearInterval(intervalId);
+          setLakebookFileTaskId(null);
+          if (lakebookFileRef.current) lakebookFileRef.current();
+
+          if (created > 0) {
+            await queryClient.refetchQueries({
+              queryKey: ["root-sidebar-pages", spaceId],
+            });
+            await queryClient.invalidateQueries({
+              queryKey: ["recent-changes", spaceId],
+            });
+            setTimeout(() => {
+              emit({ operation: "refetchRootTreeNodeEvent", spaceId });
+            }, 50);
+          }
+        }
+
+        if (fileTask.status === "failed") {
+          notifications.update({
+            id: "import-lakebook",
+            color: "red",
+            title: t("Page import failed"),
+            message: t(
+              "Something went wrong while importing pages: {{reason}}.",
+              {
+                reason: fileTask.errorMessage,
+              },
+            ),
+            icon: <IconX size={18} />,
+            loading: false,
+            withCloseButton: true,
+            autoClose: false,
+          });
+          clearInterval(intervalId);
+          setLakebookFileTaskId(null);
+          if (lakebookFileRef.current) lakebookFileRef.current();
+        }
+      } catch (err: any) {
+        notifications.update({
+          id: "import-lakebook",
+          color: "red",
+          title: t("Import failed"),
+          message: t(
+            "Something went wrong while importing pages: {{reason}}.",
+            {
+              reason: importErrorMessage(err),
+            },
+          ),
+          icon: <IconX size={18} />,
+          loading: false,
+          withCloseButton: true,
+          autoClose: false,
+        });
+        clearInterval(intervalId);
+        setLakebookFileTaskId(null);
+        console.error("Failed to fetch import status", err);
+      }
+    }, 3000);
+
+    return () => clearInterval(intervalId);
+  }, [lakebookFileTaskId]);
 
   const maxSingleFileSize = bytes("30mb");
 
@@ -472,6 +613,25 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
             </Tooltip>
           )}
         </FileButton>
+        <FileButton
+          onChange={handleLakebookUpload}
+          accept=".lakebook"
+          resetRef={lakebookFileRef}
+          inputProps={{
+            "aria-label": t("Choose {{format}} file", { format: "Yuque" }),
+          }}
+        >
+          {(props) => (
+            <Button
+              justify="start"
+              variant="default"
+              leftSection={<IconFileCode size={18} />}
+              {...props}
+            >
+              Yuque (.lakebook)
+            </Button>
+          )}
+        </FileButton>
       </SimpleGrid>
 
       <Group justify="center" gap="xl" mih={150}>
@@ -511,4 +671,16 @@ function ImportFormatSelection({ spaceId, onClose }: ImportFormatSelection) {
       </Group>
     </>
   );
+}
+
+function importErrorMessage(err: any): string {
+  const dataMessage = err?.response?.data?.message;
+  if (typeof dataMessage === "string" && dataMessage.trim()) {
+    return dataMessage;
+  }
+  const status = err?.response?.status;
+  if (status) {
+    return `HTTP ${status}`;
+  }
+  return err?.message || "unknown error";
 }

@@ -11,6 +11,7 @@ export enum FileImportSource {
   Generic = 'generic',
   Notion = 'notion',
   Confluence = 'confluence',
+  Yuque = 'yuque',
 }
 
 export enum FileTaskStatus {

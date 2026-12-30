@@ -5,17 +5,19 @@ import { StorageModule } from '../storage/storage.module';
 import { FileImportTaskService } from './services/file-import-task.service';
 import { FileTaskProcessor } from './processors/file-task.processor';
 import { ImportAttachmentService } from './services/import-attachment.service';
+import { YuqueImportService } from './services/yuque-import.service';
 import { FileTaskController } from './file-task.controller';
 import { PageModule } from '../../core/page/page.module';
 
 @Module({
   providers: [
     ImportService,
+    YuqueImportService,
     FileImportTaskService,
     FileTaskProcessor,
     ImportAttachmentService,
   ],
-  exports: [ImportService, ImportAttachmentService],
+  exports: [ImportService, ImportAttachmentService, YuqueImportService],
   controllers: [ImportController, FileTaskController],
   imports: [StorageModule, PageModule],
 })

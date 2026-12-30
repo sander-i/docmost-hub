@@ -1,0 +1,8 @@
+{
+  "spaceMap": {
+    "engineering": "Engineering Docs",
+    "guides": "Guides"
+  },
+  "defaultNotebook": null,
+  "excludeSpaces": ["general"]
+}

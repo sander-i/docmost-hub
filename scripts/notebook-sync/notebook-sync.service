@@ -1,0 +1,13 @@
+[Unit]
+Description=Sync Docmost pages to Open Notebook
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/notebook-sync/notebook-sync.env
+StateDirectory=notebook-sync
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /opt/notebook-sync/sync.py --config /etc/notebook-sync/config.json --state /var/lib/notebook-sync/state.json
+TimeoutStartSec=15min
+Nice=10

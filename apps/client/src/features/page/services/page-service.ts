@@ -165,12 +165,34 @@ export async function importPage(file: File, spaceId: string) {
   return req.data;
 }
 
+export async function importLakebook(
+  file: File,
+  spaceId: string,
+  boards: "drawio" | "mermaid" | "text" | "skip" | "stub" = "drawio",
+): Promise<IFileTask> {
+  const formData = new FormData();
+  formData.append("spaceId", spaceId);
+  formData.append("boards", boards);
+  formData.append("file", file);
+
+  const req = await api.post<IFileTask>(
+    "/pages/import-lakebook",
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    },
+  );
+
+  return req.data;
+}
+
 export async function importZip(
   file: File,
   spaceId: string,
   source?: string,
-): Promise<IFileTask> {
-  const formData = new FormData();
+): Promise<IFileTask> {  const formData = new FormData();
   formData.append("spaceId", spaceId);
   formData.append("source", source);
   formData.append("file", file);

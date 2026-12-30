@@ -19,6 +19,7 @@ import { TiptapTransformer } from '@hocuspocus/transformer';
 import * as Y from 'yjs';
 import { markdownToHtml } from '@docmost/editor-ext';
 import {
+  FileImportSource,
   FileTaskStatus,
   FileTaskType,
   getFileTaskFolderPath,
@@ -354,6 +355,54 @@ export class ImportService {
         creatorId: userId,
         spaceId: spaceId,
         workspaceId: workspaceId,
+      })
+      .returningAll()
+      .executeTakeFirst();
+
+    await this.fileTaskQueue.add(QueueJob.IMPORT_TASK, {
+      fileTaskId: fileTaskId,
+    });
+
+    return fileTask;
+  }
+
+  async importLakebook(
+    filePromise: Promise<MultipartFile>,
+    userId: string,
+    spaceId: string,
+    workspaceId: string,
+    opts: { boards?: string; parentPageId?: string } = {},
+  ) {
+    const file = await filePromise;
+    const fileExtension = path.extname(file.filename).toLowerCase();
+    const fileName = sanitizeFileName(
+      path.basename(file.filename, fileExtension),
+    );
+    const fileNameWithExt = fileName + fileExtension;
+
+    const fileTaskId = uuid7();
+    const filePath = `${getFileTaskFolderPath(FileTaskType.Import, workspaceId)}/${fileTaskId}/${fileNameWithExt}`;
+
+    const { stream, getBytesRead } = createByteCountingStream(file.file);
+    await this.storageService.upload(filePath, stream);
+
+    const fileSize = getBytesRead();
+
+    const fileTask = await this.db
+      .insertInto('fileTasks')
+      .values({
+        id: fileTaskId,
+        type: FileTaskType.Import,
+        source: FileImportSource.Yuque,
+        status: FileTaskStatus.Processing,
+        fileName: fileNameWithExt,
+        filePath: filePath,
+        fileSize: fileSize,
+        fileExt: 'lakebook',
+        creatorId: userId,
+        spaceId: spaceId,
+        workspaceId: workspaceId,
+        metadata: opts,
       })
       .returningAll()
       .executeTakeFirst();

@@ -197,4 +197,79 @@ export class ImportController {
       workspace.id,
     );
   }
+
+  @UseInterceptors(FileInterceptor)
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('pages/import-lakebook')
+  async importLakebook(
+    @Req() req: any,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    const validFileExtensions = ['.lakebook'];
+    const maxFileSize = bytes(this.environmentService.getFileImportSizeLimit());
+
+    let file = null;
+    try {
+      file = await req.file({
+        limits: { fileSize: maxFileSize, fields: 5, files: 1 },
+      });
+    } catch (err: any) {
+      this.logger.error(err.message);
+      if (err?.statusCode === 413) {
+        throw new BadRequestException(
+          `File too large. Exceeds the ${this.environmentService.getFileImportSizeLimit()} import limit`,
+        );
+      }
+    }
+
+    if (!file) {
+      throw new BadRequestException('Failed to upload file');
+    }
+
+    if (
+      !validFileExtensions.includes(path.extname(file.filename).toLowerCase())
+    ) {
+      throw new BadRequestException('Invalid import file extension.');
+    }
+
+    const spaceId = file.fields?.spaceId?.value;
+    if (!spaceId) {
+      throw new BadRequestException('spaceId is required');
+    }
+
+    const ability = await this.spaceAbility.createForUser(user, spaceId);
+    if (ability.cannot(SpaceCaslAction.Edit, SpaceCaslSubject.Page)) {
+      throw new ForbiddenException();
+    }
+
+    const rawBoards = file.fields?.boards?.value;
+    const boardModes = ['drawio', 'mermaid', 'text', 'skip', 'stub'];
+    const boards =
+      typeof rawBoards === 'string' && boardModes.includes(rawBoards)
+        ? (rawBoards as 'drawio' | 'mermaid' | 'text' | 'skip' | 'stub')
+        : 'drawio';
+    const parentPageId = file.fields?.parentPageId?.value || undefined;
+
+    this.auditService.log({
+      event: AuditEvent.PAGE_IMPORTED,
+      resourceType: AuditResource.PAGE,
+      resourceId: spaceId,
+      spaceId,
+      metadata: {
+        fileName: file.filename,
+        source: 'yuque',
+        spaceId,
+      },
+    });
+
+    return this.importService.importLakebook(
+      file,
+      user.id,
+      spaceId,
+      workspace.id,
+      { boards, parentPageId },
+    );
+  }
 }
